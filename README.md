@@ -6,7 +6,7 @@ MedOS Terminal Edition provides a clean command-line environment without a deskt
 
 ## Features
 
-- **Primary Interface:** Real Bash command-line terminal.
+- **Primary Interface:** Bash command-line terminal.
 - **Init System:** `systemd`.
 - **Package Manager:** `pacman`, with convenient MedOS commands.
 - **System Information:** `fastfetch` with custom MEDOS branding.
@@ -37,13 +37,15 @@ medos install htop    # Install a package
 sudo medos-install    # Start the installer
 ```
 
-## Download
+## Download MedOS
 
 **MedOS Terminal Edition 1.0 — x86_64**
 
-[Download MedOS Terminal Edition 1.0 ISO](MedOS-Terminal-Edition-1.0-x86_64.iso)
+[⬇️ Download MedOS Terminal Edition 1.0 (ISO)](https://download1478.mediafire.com/vw2x4n4j9xlgSWd-5z3iplHEhPgRsx_6yaaPQ7q9Bnz-GmMAij8PoezdzruMotdxIDGEnwzm5QIial52E09ApdzaYQKA0Rr_0Mu7-lPVnW7ntutrz7CGSvdJ7irtSabrZCfPkSqPWswV0Eber0frHK-hoN3D-AYBt1LRF9BIn8qq0A/xhf82433eo2dqwu/MedOS-Terminal-Edition-1.0-x86_64.iso)
 
-**ISO filename:** `MedOS-Terminal-Edition-1.0-x86_64.iso`
+**Filename:** `MedOS-Terminal-Edition-1.0-x86_64.iso`
+
+**Hosting:** MediaFire
 
 ## System Requirements
 
