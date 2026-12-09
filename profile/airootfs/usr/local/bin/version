@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# /usr/local/bin/version - Display exact MedOS version and kernel details
+
+if [[ "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then
+    echo "Usage: version"
+    echo "Displays the exact installed MedOS version and Linux kernel version."
+    exit 0
+fi
+
+if [[ -r /etc/medos-release ]]; then
+    # shellcheck source=/dev/null
+    . /etc/medos-release
+fi
+
+echo "${MEDOS_NAME:-MedOS Terminal Edition} ${MEDOS_VERSION:-1.0} ($(uname -m))"
+echo "Kernel:       $(uname -sr)"
+echo "Hostname:     $(hostname)"
+echo "Bash:         ${BASH_VERSION}"
+if [[ -r /medos/version ]]; then
+    echo "ISO Release:  $(cat /medos/version)"
+fi

@@ -1,0 +1,168 @@
+#!/usr/bin/env bash
+# /usr/local/bin/medos - MedOS Terminal Edition system & package management CLI
+set -euo pipefail
+
+run_privileged() {
+    if [[ $EUID -eq 0 ]]; then
+        "$@"
+    else
+        sudo "$@"
+    fi
+}
+
+ensure_sync_db() {
+    if ! ls /var/lib/pacman/sync/*.db >/dev/null 2>&1; then
+        echo "Package sync databases are not initialized yet."
+        echo "Synchronizing repository metadata (pacman -Sy)..."
+        run_privileged pacman -Sy
+    fi
+}
+
+usage() {
+    cat <<'EOF'
+MedOS CLI — MedOS Terminal Edition 1.0
+
+Usage:
+  medos install <package...>    Install package(s) from official repositories
+  medos remove <package...>     Remove package(s) and unused dependencies
+  medos update                  Synchronize databases and upgrade all packages
+  medos search <query>          Search official repositories for packages
+  medos info <package>          Show detailed package information
+  medos fastfetch [on|off|status]
+                                Enable, disable, or check auto-Fastfetch on login
+  medos network [subcommand]    Network status, diagnostics, and Wi-Fi setup
+  medos install-os              Launch the MedOS disk installer (medos-install)
+  medos sysinfo                 Show live system information
+  medos version                 Show exact MedOS and kernel version
+  medos about                   Show information about MedOS Terminal Edition
+  medos help                    Show categorized command reference
+EOF
+}
+
+cmd="${1:-help}"
+shift || true
+
+case "${cmd}" in
+    -h|--help|help)
+        if [[ "$#" -gt 0 ]]; then
+            exec /usr/local/bin/medos-help "$@"
+        fi
+        usage
+        ;;
+    install)
+        if [[ $# -eq 0 || "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then
+            echo "Usage: medos install <package...>"
+            echo "Safely installs one or more packages from official Arch repositories via pacman."
+            exit 0
+        fi
+        ensure_sync_db
+        missing=()
+        for pkg in "$@"; do
+            if [[ "${pkg}" == -* ]]; then
+                echo "Error: Unexpected option '${pkg}'. Pass package names only." >&2
+                exit 2
+            fi
+            if ! pacman -Si -- "${pkg}" >/dev/null 2>&1; then
+                missing+=("${pkg}")
+            fi
+        done
+        if [[ ${#missing[@]} -gt 0 ]]; then
+            echo "Error: Package(s) not found in official repositories: ${missing[*]}" >&2
+            echo "Tip: Try 'medos search <keyword>' or 'medos update' to refresh package lists." >&2
+            exit 1
+        fi
+        exec run_privileged pacman -S --needed -- "$@"
+        ;;
+    remove)
+        if [[ $# -eq 0 || "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then
+            echo "Usage: medos remove <package...>"
+            echo "Safely removes package(s) and unneeded dependencies via pacman -Rs."
+            exit 0
+        fi
+        for pkg in "$@"; do
+            if [[ "${pkg}" == -* ]]; then
+                echo "Error: Unexpected option '${pkg}'. Pass package names only." >&2
+                exit 2
+            fi
+        done
+        echo "Preparing to remove package(s): $*"
+        exec run_privileged pacman -Rs -- "$@"
+        ;;
+    update)
+        if [[ "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then
+            echo "Usage: medos update"
+            echo "Synchronizes repository databases and performs a full system upgrade (pacman -Syu)."
+            exit 0
+        fi
+        exec run_privileged pacman -Syu
+        ;;
+    search)
+        if [[ $# -eq 0 || "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then
+            echo "Usage: medos search <query...>"
+            exit 0
+        fi
+        ensure_sync_db
+        exec pacman -Ss -- "$@"
+        ;;
+    info)
+        if [[ $# -ne 1 || "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then
+            echo "Usage: medos info <package>"
+            exit 0
+        fi
+        if pacman -Qi -- "$1" >/dev/null 2>&1; then
+            pacman -Qi -- "$1"
+        else
+            ensure_sync_db
+            pacman -Si -- "$1"
+        fi
+        ;;
+    fastfetch)
+        action="${1:-status}"
+        flag_dir="${HOME}/.config/medos"
+        flag_file="${flag_dir}/no-fastfetch"
+        case "${action}" in
+            off|disable)
+                mkdir -p "${flag_dir}"
+                touch "${flag_file}"
+                echo "Auto-Fastfetch on terminal login is now DISABLED for ${USER}."
+                echo "Re-enable anytime with: medos fastfetch on"
+                ;;
+            on|enable)
+                rm -f "${flag_file}"
+                echo "Auto-Fastfetch on terminal login is now ENABLED for ${USER}."
+                ;;
+            status)
+                if [[ -f "${flag_file}" || -n "${MEDOS_NO_FASTFETCH:-}" ]]; then
+                    echo "Auto-Fastfetch status: DISABLED"
+                else
+                    echo "Auto-Fastfetch status: ENABLED"
+                fi
+                ;;
+            *)
+                echo "Usage: medos fastfetch [on|off|status]" >&2
+                exit 2
+                ;;
+        esac
+        ;;
+    network)
+        exec /usr/local/bin/network "$@"
+        ;;
+    install-os)
+        exec /usr/local/bin/medos-install "$@"
+        ;;
+    sysinfo)
+        exec /usr/local/bin/sysinfo "$@"
+        ;;
+    version)
+        exec /usr/local/bin/version "$@"
+        ;;
+    about)
+        exec /usr/local/bin/about "$@"
+        ;;
+    *)
+        echo "Error: Unknown subcommand '${cmd}'." >&2
+        echo "" >&2
+        usage >&2
+        exit 2
+        ;;
+esac

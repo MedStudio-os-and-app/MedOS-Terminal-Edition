@@ -1,0 +1,496 @@
+#!/usr/bin/env bash
+# /usr/local/bin/medos-install - MedOS Terminal Edition 1.0 Guided System Installer
+set -euo pipefail
+
+if [[ "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then
+    cat <<'EOF'
+Usage: medos-install [--archinstall]
+
+Guided 12-step installer for MedOS Terminal Edition 1.0.
+Options:
+  --archinstall    Launch the upstream Archinstall TUI with MedOS preset config
+  -h, --help       Show this help message
+EOF
+    exit 0
+fi
+
+if [[ $EUID -ne 0 ]]; then
+    echo "medos-install requires root privileges. Re-running with sudo..."
+    exec sudo "$0" "$@"
+fi
+
+if [[ "${1:-}" == "--archinstall" ]]; then
+    echo "Launching official Archinstall framework with MedOS configuration..."
+    if [[ -f /etc/medos/installer/medos-archinstall-profile.json ]]; then
+        exec archinstall --config /etc/medos/installer/medos-archinstall-profile.json
+    else
+        exec archinstall
+    fi
+fi
+
+cleanup_mounts() {
+    umount -R /mnt 2>/dev/null || true
+}
+
+pause_prompt() {
+    read -r -p "Press Enter to continue..." _
+}
+
+# 1. Installation Introduction
+clear 2>/dev/null || true
+cat <<'EOF'
+============================================================
+         MedOS Terminal Edition 1.0 — System Installer
+============================================================
+
+[Step 1/12] Installation Introduction
+
+Welcome to the MedOS Terminal Edition 1.0 installer.
+This wizard installs a real, bootable Arch-based MedOS system
+onto your selected target disk with:
+  - Latest official Linux kernel and firmware
+  - Bash terminal with MedOS prompt and commands
+  - Fastfetch branding and NetworkManager support
+  - UEFI (x86_64) or Legacy BIOS bootloader
+
+IMPORTANT SAFETY NOTICE:
+  Formatting partitions or disks permanently ERASES all existing
+  data on the selected partitions/disk. No disk changes will be
+  made until you review the summary and type YES to confirm.
+
+Optional: To use the upstream archinstall TUI instead, exit now
+and run: sudo medos-install --archinstall
+EOF
+echo ""
+read -r -p "Continue with MedOS guided installation? [Y/n]: " start_ans
+if [[ "${start_ans,,}" == "n" || "${start_ans,,}" == "no" ]]; then
+    echo "Installation cancelled. No changes were made."
+    exit 0
+fi
+
+# Detect firmware boot mode
+BOOT_MODE="BIOS"
+if [[ -d /sys/firmware/efi/efivars ]]; then
+    BOOT_MODE="UEFI"
+fi
+echo ""
+echo "Detected firmware mode: ${BOOT_MODE}"
+
+# Check network connectivity (required for pacstrap from official mirrors)
+if ! ping -c 1 -W 3 archlinux.org >/dev/null 2>&1; then
+    echo ""
+    echo "Warning: Internet connectivity to archlinux.org could not be verified."
+    echo "Package installation requires an active network connection."
+    echo "Tip: Run 'network wifi scan' / 'network wifi connect <SSID>' in another terminal or configure Ethernet."
+    read -r -p "Continue anyway? [y/N]: " net_ans
+    if [[ "${net_ans,,}" != "y" ]]; then
+        echo "Aborted. Configure network first with 'network' or 'nmtui'."
+        exit 1
+    fi
+fi
+
+# 2. Keyboard Layout Selection
+echo ""
+echo "[Step 2/12] Keyboard Layout Selection"
+echo "Common layouts: us, uk, fr, de, es, it, pt-latin1, ru"
+read -r -p "Enter keyboard layout [us]: " KEYMAP
+KEYMAP="${KEYMAP:-us}"
+if loadkeys "${KEYMAP}" 2>/dev/null; then
+    echo "Applied keymap: ${KEYMAP}"
+else
+    echo "Warning: Could not load keymap '${KEYMAP}', falling back to 'us'."
+    KEYMAP="us"
+    loadkeys us 2>/dev/null || true
+fi
+
+# 3. Disk Selection
+echo ""
+echo "[Step 3/12] Disk Selection"
+echo "Available block disks:"
+echo "------------------------------------------------------------"
+lsblk -d -p -o NAME,SIZE,MODEL,TRAN,TYPE | grep -E '(NAME|disk)' || lsblk -d -p
+echo "------------------------------------------------------------"
+TARGET_DISK=""
+while true; do
+    read -r -p "Enter target disk device (e.g. /dev/sda, /dev/vda, /dev/nvme0n1): " TARGET_DISK
+    if [[ -b "${TARGET_DISK}" ]] && lsblk -d -n -o TYPE "${TARGET_DISK}" | grep -qx "disk"; then
+        break
+    fi
+    echo "Error: '${TARGET_DISK}' is not a valid block disk device." >&2
+done
+DISK_INFO="$(lsblk -d -n -o NAME,SIZE,MODEL "${TARGET_DISK}" | xargs)"
+echo "Selected disk: ${TARGET_DISK} (${DISK_INFO})"
+
+# 4. Partitioning
+echo ""
+echo "[Step 4/12] Partitioning Mode"
+echo "  1) Guided Automatic Partitioning (ERASES ALL DATA on ${TARGET_DISK})"
+echo "  2) Manual Partitioning (launch cfdisk on ${TARGET_DISK})"
+PART_MODE=""
+while true; do
+    read -r -p "Choose partitioning mode [1/2]: " part_choice
+    case "${part_choice:-1}" in
+        1) PART_MODE="auto"; break ;;
+        2) PART_MODE="manual"; break ;;
+        *) echo "Please choose 1 or 2." ;;
+    esac
+done
+
+EFI_PART=""
+ROOT_PART=""
+if [[ "${PART_MODE}" == "manual" ]]; then
+    echo "Launching cfdisk on ${TARGET_DISK}..."
+    echo "Note: cfdisk writes changes only when you select [Write]."
+    cfdisk "${TARGET_DISK}"
+    echo ""
+    lsblk -p -o NAME,SIZE,FSTYPE,PARTTYPENAME "${TARGET_DISK}"
+    if [[ "${BOOT_MODE}" == "UEFI" ]]; then
+        while true; do
+            read -r -p "Enter EFI System Partition device (e.g. ${TARGET_DISK}1): " EFI_PART
+            [[ -b "${EFI_PART}" ]] && break
+            echo "Invalid partition device: ${EFI_PART}" >&2
+        done
+    fi
+    while true; do
+        read -r -p "Enter Root (/) Partition device (e.g. ${TARGET_DISK}2): " ROOT_PART
+        [[ -b "${ROOT_PART}" ]] && break
+        echo "Invalid partition device: ${ROOT_PART}" >&2
+    done
+    read -r -p "Format selected partitions before installing? [Y/n]: " fmt_ans
+    FORMAT_PARTS="yes"
+    [[ "${fmt_ans,,}" == "n" ]] && FORMAT_PARTS="no"
+else
+    FORMAT_PARTS="yes"
+    echo "Automatic partitioning selected:"
+    if [[ "${BOOT_MODE}" == "UEFI" ]]; then
+        echo "  - Partition table: GPT"
+        echo "  - Partition 1: 512 MiB EFI System Partition (FAT32)"
+        echo "  - Partition 2: Remaining space Root /"
+    else
+        echo "  - Partition table: DOS (MBR)"
+        echo "  - Partition 1: Full disk Root / (bootable)"
+    fi
+fi
+
+# 5. Filesystem Selection
+echo ""
+echo "[Step 5/12] Root Filesystem Selection"
+echo "  1) ext4  (Recommended, fast & reliable)"
+echo "  2) btrfs (Copy-on-Write with snapshots)"
+echo "  3) xfs   (High-performance journaling)"
+ROOT_FS="ext4"
+while true; do
+    read -r -p "Choose root filesystem [1-3, default 1]: " fs_choice
+    case "${fs_choice:-1}" in
+        1) ROOT_FS="ext4"; break ;;
+        2) ROOT_FS="btrfs"; break ;;
+        3) ROOT_FS="xfs"; break ;;
+        *) echo "Please enter 1, 2, or 3." ;;
+    esac
+done
+
+# 6. Bootloader Configuration
+echo ""
+echo "[Step 6/12] Bootloader Configuration"
+if [[ "${BOOT_MODE}" == "UEFI" ]]; then
+    echo "  1) GRUB (UEFI x86_64) [Recommended]"
+    echo "  2) systemd-boot (UEFI x86_64)"
+    BOOTLOADER="grub-efi"
+    while true; do
+        read -r -p "Choose UEFI bootloader [1-2, default 1]: " bl_choice
+        case "${bl_choice:-1}" in
+            1) BOOTLOADER="grub-efi"; break ;;
+            2) BOOTLOADER="systemd-boot"; break ;;
+            *) echo "Please enter 1 or 2." ;;
+        esac
+    done
+else
+    echo "  Legacy BIOS detected -> GRUB (i386-pc MBR) will be installed to ${TARGET_DISK}."
+    BOOTLOADER="grub-bios"
+fi
+
+# 7. User Creation
+echo ""
+echo "[Step 7/12] User Account Configuration"
+echo "You can create your primary user account now, or defer it to"
+echo "the MedOS First-Boot Welcome Setup on first system boot."
+CREATE_USER_NOW="no"
+TARGET_USER=""
+TARGET_USER_PASS=""
+while true; do
+    read -r -p "Create user account now? [y/N]: " cu_ans
+    if [[ "${cu_ans,,}" == "y" || "${cu_ans,,}" == "yes" ]]; then
+        CREATE_USER_NOW="yes"
+        while true; do
+            read -r -p "Enter username: " TARGET_USER
+            if [[ "${TARGET_USER}" =~ ^[a-zA-Z_][a-zA-Z0-9_-]{0,31}$ && "${TARGET_USER,,}" != "root" && "${TARGET_USER,,}" != "medos" ]]; then
+                break
+            fi
+            echo "Invalid or reserved username. Try again." >&2
+        done
+        while true; do
+            read -r -s -p "Enter password for ${TARGET_USER}: " p1; echo ""
+            read -r -s -p "Confirm password for ${TARGET_USER}: " p2; echo ""
+            if [[ -n "${p1}" && "${p1}" == "${p2}" ]]; then
+                TARGET_USER_PASS="${p1}"
+                unset p1 p2
+                break
+            fi
+            echo "Passwords empty or mismatched. Try again." >&2
+        done
+        break
+    elif [[ -z "${cu_ans}" || "${cu_ans,,}" == "n" || "${cu_ans,,}" == "no" ]]; then
+        CREATE_USER_NOW="no"
+        break
+    fi
+done
+
+echo ""
+while true; do
+    read -r -s -p "Enter root password for the installed system: " rp1; echo ""
+    read -r -s -p "Confirm root password: " rp2; echo ""
+    if [[ -n "${rp1}" && "${rp1}" == "${rp2}" ]]; then
+        ROOT_PASS="${rp1}"
+        unset rp1 rp2
+        break
+    fi
+    echo "Root password cannot be empty or mismatched." >&2
+done
+
+# 8. Hostname Configuration
+echo ""
+echo "[Step 8/12] Hostname Configuration"
+read -r -p "Enter system hostname [MEDOS]: " TARGET_HOSTNAME
+TARGET_HOSTNAME="${TARGET_HOSTNAME:-MEDOS}"
+
+# 9 & 10 preview — Packages & Kernel
+BASE_PACKAGES=(
+    base linux linux-firmware amd-ucode intel-ucode
+    systemd systemd-resolvconf bash bash-completion
+    sudo fastfetch nano vim less
+    networkmanager wpa_supplicant wireless-regdb iw
+    iproute2 iputils curl wget git openssh
+    man-db man-pages which file pciutils usbutils
+    e2fsprogs dosfstools btrfs-progs xfsprogs
+    grub efibootmgr
+)
+
+# 11. Installation Summary
+clear 2>/dev/null || true
+cat <<EOF
+============================================================
+[Step 11/12] Installation Summary
+============================================================
+  Boot Mode:          ${BOOT_MODE}
+  Keyboard Layout:    ${KEYMAP}
+  Target Disk:        ${TARGET_DISK} (${DISK_INFO})
+  Partitioning:       ${PART_MODE}
+  Format Partitions:  ${FORMAT_PARTS}
+  Root Filesystem:    ${ROOT_FS}
+  Bootloader:         ${BOOTLOADER}
+  Hostname:           ${TARGET_HOSTNAME}
+  User Setup:         $(if [[ "${CREATE_USER_NOW}" == "yes" ]]; then echo "Create user '${TARGET_USER}' now"; else echo "First-Boot Welcome Setup (medos-firstboot)"; fi)
+  Kernel & Initramfs: linux + mkinitcpio
+============================================================
+EOF
+
+# 12. Confirmation before destructive disk operations
+echo ""
+echo "[Step 12/12] Destructive Operation Confirmation"
+echo "WARNING: Proceeding will erase and format partitions on ${TARGET_DISK}!"
+read -r -p "Type YES in uppercase to begin installation (anything else cancels): " confirm
+if [[ "${confirm}" != "YES" ]]; then
+    echo "Installation aborted by user. No changes were made to ${TARGET_DISK}."
+    exit 0
+fi
+
+trap cleanup_mounts EXIT
+
+echo ""
+echo ">>> Partitioning and formatting ${TARGET_DISK}..."
+umount -R /mnt 2>/dev/null || true
+
+if [[ "${PART_MODE}" == "auto" ]]; then
+    wipefs -af "${TARGET_DISK}"
+    if [[ "${BOOT_MODE}" == "UEFI" ]]; then
+        parted -s "${TARGET_DISK}" mklabel gpt
+        parted -s "${TARGET_DISK}" mkpart "EFI" fat32 1MiB 513MiB
+        parted -s "${TARGET_DISK}" set 1 esp on
+        parted -s "${TARGET_DISK}" mkpart "MEDOS_ROOT" "${ROOT_FS}" 513MiB 100%
+        partprobe "${TARGET_DISK}" || true
+        sleep 2
+        if [[ "${TARGET_DISK}" =~ [0-9]$ ]]; then
+            EFI_PART="${TARGET_DISK}p1"
+            ROOT_PART="${TARGET_DISK}p2"
+        else
+            EFI_PART="${TARGET_DISK}1"
+            ROOT_PART="${TARGET_DISK}2"
+        fi
+    else
+        parted -s "${TARGET_DISK}" mklabel msdos
+        parted -s "${TARGET_DISK}" mkpart primary "${ROOT_FS}" 1MiB 100%
+        parted -s "${TARGET_DISK}" set 1 boot on
+        partprobe "${TARGET_DISK}" || true
+        sleep 2
+        if [[ "${TARGET_DISK}" =~ [0-9]$ ]]; then
+            ROOT_PART="${TARGET_DISK}p1"
+        else
+            ROOT_PART="${TARGET_DISK}1"
+        fi
+    fi
+fi
+
+if [[ "${FORMAT_PARTS}" == "yes" ]]; then
+    if [[ -n "${EFI_PART}" ]]; then
+        echo "Formatting EFI partition ${EFI_PART} as FAT32..."
+        mkfs.fat -F 32 -n MEDOS_EFI "${EFI_PART}"
+    fi
+    echo "Formatting root partition ${ROOT_PART} as ${ROOT_FS}..."
+    case "${ROOT_FS}" in
+        ext4)  mkfs.ext4 -F -L MEDOS_ROOT "${ROOT_PART}" ;;
+        btrfs) mkfs.btrfs -f -L MEDOS_ROOT "${ROOT_PART}" ;;
+        xfs)   mkfs.xfs -f -L MEDOS_ROOT "${ROOT_PART}" ;;
+    esac
+fi
+
+echo ">>> Mounting target filesystems to /mnt..."
+mount "${ROOT_PART}" /mnt
+if [[ -n "${EFI_PART}" ]]; then
+    mkdir -p /mnt/boot/efi
+    mount "${EFI_PART}" /mnt/boot/efi
+fi
+
+# [Step 9/12] Package Installation
+echo ""
+echo ">>> [Step 9/12] Installing MedOS base system and packages via pacstrap..."
+pacstrap -K /mnt "${BASE_PACKAGES[@]}"
+
+# [Step 10/12] Kernel, Initramfs, MedOS Config & Bootloader Setup
+echo ""
+echo ">>> [Step 10/12] Configuring fstab, kernel initramfs, MedOS environment, and bootloader..."
+genfstab -U /mnt >> /mnt/etc/fstab
+
+# Copy MedOS branding, shell, fastfetch, and tools into installed root
+install -d /mnt/etc/medos/fastfetch /mnt/etc/medos/installer /mnt/etc/NetworkManager/conf.d /mnt/etc/sudoers.d
+cp -a /etc/medos-release /mnt/etc/medos-release
+cp -a /etc/os-release /mnt/etc/os-release
+cp -a /etc/medos/fastfetch/. /mnt/etc/medos/fastfetch/
+cp -a /etc/skel/. /mnt/etc/skel/
+cp -a /etc/bash.bashrc /mnt/etc/bash.bashrc
+cp -a /etc/NetworkManager/conf.d/medos.conf /mnt/etc/NetworkManager/conf.d/medos.conf
+cp -a /etc/sudoers.d/medos-wheel /mnt/etc/sudoers.d/medos-wheel
+chmod 0750 /mnt/etc/sudoers.d
+chmod 0440 /mnt/etc/sudoers.d/medos-wheel
+rm -f /mnt/etc/sudoers.d/medos-live
+
+for tool in medos medos-help help about version sysinfo cpuinfo meminfo diskinfo network update search medos-firstboot medos-tty1-wrapper medos-install; do
+    if [[ -f "/usr/local/bin/${tool}" ]]; then
+        install -m 0755 "/usr/local/bin/${tool}" "/mnt/usr/local/bin/${tool}"
+    fi
+done
+
+printf '%s\n' "${TARGET_HOSTNAME}" > /mnt/etc/hostname
+cat > /mnt/etc/hosts <<EOF
+127.0.0.1        localhost
+::1              localhost
+127.0.1.1        ${TARGET_HOSTNAME}.localdomain ${TARGET_HOSTNAME}
+EOF
+printf 'KEYMAP=%s\n' "${KEYMAP}" > /mnt/etc/vconsole.conf
+printf 'LANG=C.UTF-8\n' > /mnt/etc/locale.conf
+
+# Set root password safely from host environment without heredoc interpolation
+printf 'root:%s\n' "${ROOT_PASS}" | chroot /mnt chpasswd
+
+# Configure target system inside arch-chroot
+arch-chroot /mnt /bin/bash -euo pipefail <<CHROOT_EOF
+ln -sf /usr/share/zoneinfo/UTC /etc/localtime
+hwclock --systohc 2>/dev/null || true
+
+chsh -s /usr/bin/bash root
+
+mkdir -p /root/.config/fastfetch
+cp -f /etc/medos/fastfetch/config.jsonc /root/.config/fastfetch/config.jsonc
+cp -f /etc/skel/.bashrc /root/.bashrc
+cp -f /etc/skel/.bash_profile /root/.bash_profile
+
+systemctl enable NetworkManager.service
+systemctl enable systemd-resolved.service
+systemctl enable systemd-timesyncd.service
+systemctl enable sshd.service
+
+ln -sf /run/systemd/resolve/stub-resolv.conf /etc/resolv.conf
+
+mkinitcpio -P
+
+if [[ "${BOOTLOADER}" == "grub-efi" ]]; then
+    grub-install --target=x86_64-efi --efi-directory=/boot/efi --bootloader-id=MedOS
+    sed -i 's/^GRUB_DISTRIBUTOR=.*/GRUB_DISTRIBUTOR="MedOS Terminal Edition"/' /etc/default/grub
+    grub-mkconfig -o /boot/grub/grub.cfg
+elif [[ "${BOOTLOADER}" == "systemd-boot" ]]; then
+    bootctl install --esp-path=/boot/efi
+    PART_UUID="\$(blkid -s PARTUUID -o value "${ROOT_PART}")"
+    if [[ -z "\${PART_UUID}" ]]; then
+        PART_UUID="\$(blkid -s UUID -o value "${ROOT_PART}")"
+        ROOT_OPT="root=UUID=\${PART_UUID}"
+    else
+        ROOT_OPT="root=PARTUUID=\${PART_UUID}"
+    fi
+    cat > /boot/efi/loader/loader.conf <<LOADER_EOF
+default medos.conf
+timeout 4
+console-mode keep
+LOADER_EOF
+    mkdir -p /boot/efi/loader/entries
+    cat > /boot/efi/loader/entries/medos.conf <<ENTRY_EOF
+title   MedOS Terminal Edition 1.0
+linux   /vmlinuz-linux
+initrd  /initramfs-linux.img
+options \${ROOT_OPT} rw
+ENTRY_EOF
+    cp -f /boot/vmlinuz-linux /boot/efi/vmlinuz-linux
+    cp -f /boot/initramfs-linux.img /boot/efi/initramfs-linux.img
+else
+    grub-install --target=i386-pc "${TARGET_DISK}"
+    sed -i 's/^GRUB_DISTRIBUTOR=.*/GRUB_DISTRIBUTOR="MedOS Terminal Edition"/' /etc/default/grub
+    grub-mkconfig -o /boot/grub/grub.cfg
+fi
+CHROOT_EOF
+
+if [[ "${CREATE_USER_NOW}" == "yes" ]]; then
+    arch-chroot /mnt /bin/bash -euo pipefail <<USER_EOF
+for grp in wheel audio video storage optical network; do
+    getent group "\${grp}" >/dev/null 2>&1 || groupadd -f "\${grp}"
+done
+useradd -m -s /usr/bin/bash -G wheel,audio,video,storage,optical,network "${TARGET_USER}"
+USER_EOF
+    printf '%s:%s\n' "${TARGET_USER}" "${TARGET_USER_PASS}" | chroot /mnt chpasswd
+else
+    # Configure one-time first-boot setup on tty1 for installed system
+    touch /mnt/etc/medos-firstboot-pending
+    mkdir -p /mnt/etc/systemd/system/getty@tty1.service.d
+    cat > /mnt/etc/systemd/system/getty@tty1.service.d/medos-firstboot.conf <<'FIRSTBOOT_EOF'
+[Service]
+ExecStart=
+ExecStart=-/usr/local/bin/medos-tty1-wrapper
+StandardInput=tty
+StandardOutput=tty
+TTYPath=/dev/tty1
+TTYReset=yes
+TTYVHangup=yes
+FIRSTBOOT_EOF
+fi
+
+unset ROOT_PASS TARGET_USER_PASS
+
+sync
+umount -R /mnt
+trap - EXIT
+
+echo ""
+echo "============================================================"
+echo "  MedOS Terminal Edition 1.0 installation complete!"
+echo "============================================================"
+echo "You may now remove the installation medium and run 'reboot'."
+if [[ "${CREATE_USER_NOW}" == "no" ]]; then
+    echo "On first boot, MedOS will launch the Welcome User Setup wizard."
+fi

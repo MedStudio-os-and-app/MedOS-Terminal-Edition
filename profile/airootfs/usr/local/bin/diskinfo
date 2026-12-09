@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# /usr/local/bin/diskinfo - Display real disks, partitions, and filesystem usage
+
+if [[ "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then
+    echo "Usage: diskinfo"
+    echo "Displays real block devices, partitions, and mounted filesystem usage."
+    exit 0
+fi
+
+printf '\e[1;36m=== Block Devices & Partitions ===\e[0m\n'
+lsblk -o NAME,SIZE,TYPE,FSTYPE,LABEL,MOUNTPOINTS
+echo ""
+printf '\e[1;36m=== Mounted Filesystems ===\e[0m\n'
+df -hT -x tmpfs -x devtmpfs -x efivarfs 2>/dev/null || df -hT

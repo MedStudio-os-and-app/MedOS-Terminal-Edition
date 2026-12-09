@@ -1,0 +1,112 @@
+# MedOS Terminal Edition 1.0 - Package List (x86_64)
+# Pure terminal-focused Arch Linux distribution (no desktop environment)
+
+# Core system & kernel
+base
+linux
+linux-firmware
+linux-firmware-marvell
+amd-ucode
+intel-ucode
+mkinitcpio
+mkinitcpio-archiso
+mkinitcpio-nfs-utils
+nbd
+nfs-utils
+systemd
+systemd-resolvconf
+
+# Shell & core CLI utilities
+bash
+bash-completion
+coreutils
+util-linux
+findutils
+grep
+gawk
+sed
+which
+file
+less
+diffutils
+tar
+gzip
+xz
+zstd
+unzip
+zip
+bc
+jq
+pv
+rsync
+lsof
+htop
+tmux
+terminus-font
+
+# Package management & documentation
+pacman
+sudo
+man-db
+man-pages
+
+# Editors & text tools
+nano
+vim
+
+# System & hardware inspection
+fastfetch
+pciutils
+usbutils
+dmidecode
+lsscsi
+hdparm
+sdparm
+smartmontools
+nvme-cli
+ethtool
+
+# Filesystems & disk utilities
+e2fsprogs
+dosfstools
+btrfs-progs
+xfsprogs
+exfatprogs
+ntfs-3g
+f2fs-tools
+lvm2
+mdadm
+cryptsetup
+parted
+gptfdisk
+mtools
+squashfs-tools
+libisoburn
+
+# Networking & diagnostics
+networkmanager
+wpa_supplicant
+wireless-regdb
+iw
+dnsmasq
+iproute2
+iputils
+curl
+wget
+git
+openssh
+bind
+traceroute
+nmap
+dhcpcd
+
+# Bootloaders & installation tools
+grub
+efibootmgr
+syslinux
+edk2-shell
+arch-install-scripts
+archinstall
+python
+dialog
+reflector

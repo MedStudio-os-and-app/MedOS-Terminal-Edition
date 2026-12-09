@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# /usr/local/bin/search - Search official Arch/MedOS repositories via pacman
+exec /usr/local/bin/medos search "$@"

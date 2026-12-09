@@ -1,0 +1,112 @@
+#!/usr/bin/env bash
+# /usr/local/bin/network - Network status, Wi-Fi management, and diagnostics
+set -euo pipefail
+
+usage() {
+    cat <<'EOF'
+MedOS Network Utility (powered by NetworkManager & iproute2)
+
+Usage:
+  network                       Show interfaces, IPs, gateway, DNS, and status
+  network status                Same as 'network'
+  network wifi scan             Rescan and list nearby Wi-Fi networks
+  network wifi list             List detected Wi-Fi networks
+  network wifi connect <SSID> [PASSWORD]
+                                Connect to a Wi-Fi network via nmcli
+  network test                  Run gateway, IPv4, and DNS connectivity tests
+EOF
+}
+
+run_nmcli() {
+    if [[ $EUID -eq 0 ]]; then
+        nmcli "$@"
+    else
+        sudo nmcli "$@"
+    fi
+}
+
+cmd="${1:-status}"
+shift || true
+
+case "${cmd}" in
+    -h|--help|help)
+        usage
+        ;;
+    status)
+        printf '\e[1;36m=== NetworkManager Device Status ===\e[0m\n'
+        if command -v nmcli >/dev/null 2>&1; then
+            nmcli device status || true
+        else
+            echo "nmcli not available."
+        fi
+        echo ""
+        printf '\e[1;36m=== IPv4 & IPv6 Addresses ===\e[0m\n'
+        ip -brief address show
+        echo ""
+        printf '\e[1;36m=== Default Route ===\e[0m\n'
+        ip route show default || echo "No default route configured."
+        echo ""
+        printf '\e[1;36m=== DNS Configuration ===\e[0m\n'
+        if command -v resolvectl >/dev/null 2>&1; then
+            resolvectl dns 2>/dev/null || cat /etc/resolv.conf
+        else
+            cat /etc/resolv.conf
+        fi
+        ;;
+    wifi)
+        sub="${1:-list}"
+        shift || true
+        case "${sub}" in
+            scan)
+                echo "Scanning for Wi-Fi networks..."
+                run_nmcli device wifi rescan 2>/dev/null || true
+                nmcli device wifi list
+                ;;
+            list)
+                nmcli device wifi list
+                ;;
+            connect)
+                if [[ $# -lt 1 ]]; then
+                    echo "Usage: network wifi connect <SSID> [PASSWORD]" >&2
+                    exit 2
+                fi
+                ssid="$1"
+                if [[ $# -ge 2 ]]; then
+                    run_nmcli device wifi connect "${ssid}" password "$2"
+                else
+                    run_nmcli --ask device wifi connect "${ssid}"
+                fi
+                ;;
+            *)
+                echo "Usage: network wifi [scan|list|connect <SSID> [PASSWORD]]" >&2
+                exit 2
+                ;;
+        esac
+        ;;
+    test)
+        printf '\e[1;36m=== MedOS Network Diagnostics ===\e[0m\n'
+        gw="$(ip route show default | awk '/default/ {print $3; exit}')"
+        if [[ -n "${gw}" ]]; then
+            echo "Default gateway: ${gw}"
+            ping -c 2 -W 3 "${gw}" || echo "Warning: Gateway ping failed."
+        else
+            echo "No default gateway found."
+        fi
+        echo ""
+        echo "Testing IPv4 connectivity (1.1.1.1)..."
+        ping -c 2 -W 3 1.1.1.1 || echo "Warning: IPv4 connectivity check failed."
+        echo ""
+        echo "Testing DNS resolution (archlinux.org)..."
+        if getent hosts archlinux.org >/dev/null 2>&1; then
+            echo "DNS resolution OK: $(getent hosts archlinux.org | head -n 1)"
+        else
+            echo "Warning: DNS resolution failed for archlinux.org."
+            exit 1
+        fi
+        ;;
+    *)
+        echo "Error: Unknown subcommand '${cmd}'." >&2
+        usage >&2
+        exit 2
+        ;;
+esac

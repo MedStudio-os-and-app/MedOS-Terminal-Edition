@@ -1,0 +1,166 @@
+#!/usr/bin/env bash
+# /usr/local/bin/medos-firstboot - MedOS First-Boot User & System Setup
+# Runs once on the first boot of an installed MedOS system when /etc/medos-firstboot-pending exists.
+set -euo pipefail
+
+if [[ "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then
+    echo "Usage: medos-firstboot"
+    echo "Runs the first-boot interactive user configuration for an installed MedOS system."
+    exit 0
+fi
+
+if [[ $EUID -ne 0 ]]; then
+    echo "Error: medos-firstboot must be run as root." >&2
+    exit 1
+fi
+
+# Never run permanent user creation automatically on the Live ISO
+if [[ -d /run/archiso/bootmnt && "${MEDOS_FIRSTBOOT_FORCE:-0}" != "1" ]]; then
+    echo "Live environment detected; permanent first-boot setup skipped."
+    exit 0
+fi
+
+FIRSTBOOT_USER_FILE="/run/medos-firstboot-user"
+rm -f "${FIRSTBOOT_USER_FILE}"
+
+RESERVED_USERS=(
+    root bin daemon adm lp sync shutdown halt mail operator games ftp
+    http nobody dbus systemd-journal-remote systemd-network systemd-resolve
+    systemd-timesync systemd-coredump systemd-oom tss uuidd polkitd
+    avahi colord git medos
+)
+
+validate_username() {
+    local uname="$1"
+    if [[ -z "${uname}" ]]; then
+        echo "Error: Username cannot be empty." >&2
+        return 1
+    fi
+    if [[ ${#uname} -gt 32 ]]; then
+        echo "Error: Username must be 32 characters or fewer." >&2
+        return 1
+    fi
+    if [[ ! "${uname}" =~ ^[a-zA-Z_][a-zA-Z0-9_-]*$ ]]; then
+        echo "Error: Invalid username '${uname}'." >&2
+        echo "Use letters, numbers, '_' or '-', starting with a letter or '_'." >&2
+        return 1
+    fi
+    local reserved
+    for reserved in "${RESERVED_USERS[@]}"; do
+        if [[ "${uname,,}" == "${reserved}" ]]; then
+            echo "Error: '${uname}' is a reserved system account name." >&2
+            return 1
+        fi
+    done
+    if getent passwd "${uname}" >/dev/null 2>&1 || id "${uname}" >/dev/null 2>&1; then
+        echo "Error: User '${uname}' already exists. Duplicate accounts are not allowed." >&2
+        return 1
+    fi
+    if [[ -e "/home/${uname}" ]]; then
+        echo "Error: Home directory '/home/${uname}' already exists." >&2
+        return 1
+    fi
+    return 0
+}
+
+clear 2>/dev/null || true
+cat <<'EOF'
+====================================
+        WELCOME TO MEDOS
+====================================
+
+Welcome to MedOS Terminal Edition 1.0.
+
+Let's configure your system.
+
+EOF
+
+username=""
+while true; do
+    read -r -p "Enter your username: " username
+    if validate_username "${username}"; then
+        break
+    fi
+    echo ""
+done
+
+echo ""
+password=""
+password_confirm=""
+while true; do
+    read -r -s -p "Enter password for ${username}: " password
+    echo ""
+    if [[ -z "${password}" ]]; then
+        echo "Error: Password cannot be empty for sudo security." >&2
+        continue
+    fi
+    read -r -s -p "Confirm password for ${username}: " password_confirm
+    echo ""
+    if [[ "${password}" != "${password_confirm}" ]]; then
+        echo "Error: Passwords do not match. Please try again." >&2
+        continue
+    fi
+    break
+done
+
+echo ""
+echo "Creating user ${username}..."
+# Ensure auxiliary groups exist before useradd
+for grp in wheel audio video storage optical network; do
+    getent group "${grp}" >/dev/null 2>&1 || groupadd -f "${grp}"
+done
+useradd -m -s /usr/bin/bash -G wheel,audio,video,storage,optical,network "${username}"
+printf '%s:%s\n' "${username}" "${password}" | chpasswd
+unset password password_confirm
+
+echo "Configuring home directory..."
+install -d -m 0750 -o "${username}" -g "${username}" "/home/${username}"
+if [[ -d /etc/skel ]]; then
+    cp -a /etc/skel/. "/home/${username}/"
+    chown -R "${username}:${username}" "/home/${username}"
+fi
+
+echo "Configuring Bash..."
+if [[ ! -f "/home/${username}/.bashrc" ]]; then
+    printf '[[ $- != *i* ]] && return\n[[ -r /etc/bash.bashrc ]] && . /etc/bash.bashrc\n' >"/home/${username}/.bashrc"
+fi
+if [[ ! -f "/home/${username}/.bash_profile" ]]; then
+    printf '[[ -f ~/.bashrc ]] && . ~/.bashrc\n' >"/home/${username}/.bash_profile"
+fi
+chown "${username}:${username}" "/home/${username}/.bashrc" "/home/${username}/.bash_profile"
+
+echo "Configuring permissions..."
+mkdir -p /etc/sudoers.d
+chmod 0750 /etc/sudoers.d
+cat > /etc/sudoers.d/medos-wheel <<'EOF'
+%wheel ALL=(ALL:ALL) ALL
+EOF
+chmod 0440 /etc/sudoers.d/medos-wheel
+rm -f /etc/sudoers.d/medos-live
+
+echo "Configuring terminal..."
+printf 'MEDOS\n' > /etc/hostname
+if command -v hostnamectl >/dev/null 2>&1; then
+    hostnamectl set-hostname MEDOS 2>/dev/null || hostname MEDOS 2>/dev/null || true
+else
+    hostname MEDOS 2>/dev/null || true
+fi
+if ! grep -qE '[[:space:]]MEDOS([[:space:]]|$)' /etc/hosts 2>/dev/null; then
+    printf '127.0.1.1\tMEDOS.localdomain MEDOS\n' >> /etc/hosts
+fi
+
+# Mark first-boot setup complete so it runs only once
+rm -f /etc/medos-firstboot-pending
+rm -f /etc/systemd/system/getty@tty1.service.d/medos-firstboot.conf
+if command -v systemctl >/dev/null 2>&1; then
+    systemctl daemon-reload 2>/dev/null || true
+fi
+
+printf '%s\n' "${username}" > "${FIRSTBOOT_USER_FILE}"
+chmod 0600 "${FIRSTBOOT_USER_FILE}"
+
+echo ""
+echo "Setup completed successfully!"
+echo ""
+echo "Welcome to MedOS, ${username}!"
+echo ""

@@ -1,0 +1,4 @@
+[2026-12-09T14:49:10Z] === MedOS Terminal Edition 1.0 Build Started ===
+[2026-12-09T14:49:10Z] Project directory: /c/Users/Mohamed/Downloads/MedOS-Terminal-Edition-1.0-source
+[2026-12-09T14:49:10Z] Host architecture check passed: x86_64
+[2026-12-09T14:49:10Z] Error: Neither 'mkarchiso' nor 'docker' is installed.

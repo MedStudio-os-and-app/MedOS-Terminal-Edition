@@ -1,0 +1,39 @@
+{
+  "archinstall-language": "English",
+  "audio_config": null,
+  "bootloader": "Grub",
+  "hostname": "MEDOS",
+  "kernels": ["linux"],
+  "network_config": {
+    "type": "nm"
+  },
+  "ntp": true,
+  "packages": [
+    "bash",
+    "bash-completion",
+    "fastfetch",
+    "nano",
+    "vim",
+    "sudo",
+    "networkmanager",
+    "wpa_supplicant",
+    "curl",
+    "wget",
+    "git",
+    "openssh",
+    "man-db",
+    "man-pages",
+    "pciutils",
+    "usbutils",
+    "e2fsprogs",
+    "dosfstools",
+    "grub",
+    "efibootmgr"
+  ],
+  "profile_config": {
+    "profile": {
+      "main": "Minimal"
+    }
+  },
+  "timezone": "UTC"
+}

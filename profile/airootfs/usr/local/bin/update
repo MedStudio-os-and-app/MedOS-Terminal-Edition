@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# /usr/local/bin/update - Safely update repositories and upgrade MedOS packages via pacman
+exec /usr/local/bin/medos update "$@"

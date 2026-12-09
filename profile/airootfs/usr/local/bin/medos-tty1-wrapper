@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# /usr/local/bin/medos-tty1-wrapper - Launches first-boot wizard once on tty1, then hands off to login
+set -uo pipefail
+
+FIRSTBOOT_FLAG="/etc/medos-firstboot-pending"
+FIRSTBOOT_DROPIN="/etc/systemd/system/getty@tty1.service.d/medos-firstboot.conf"
+FIRSTBOOT_USER_FILE="/run/medos-firstboot-user"
+
+if [[ -f "${FIRSTBOOT_FLAG}" && ! -d /run/archiso/bootmnt ]]; then
+    if /usr/local/bin/medos-firstboot; then
+        if [[ -s "${FIRSTBOOT_USER_FILE}" ]]; then
+            new_user="$(cat "${FIRSTBOOT_USER_FILE}")"
+            rm -f "${FIRSTBOOT_USER_FILE}"
+            exec /usr/bin/login -f "${new_user}"
+        fi
+    fi
+fi
+
+rm -f "${FIRSTBOOT_DROPIN}"
+systemctl daemon-reload 2>/dev/null || true
+exec /usr/bin/agetty --noclear tty1 "${TERM:-linux}"

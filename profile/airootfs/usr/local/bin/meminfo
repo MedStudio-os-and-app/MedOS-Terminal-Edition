@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# /usr/local/bin/meminfo - Display real memory and swap usage
+
+if [[ "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then
+    echo "Usage: meminfo"
+    echo "Displays real physical memory and swap usage."
+    exit 0
+fi
+
+printf '\e[1;36m=== MedOS Memory Information ===\e[0m\n'
+free -h
+echo ""
+grep -E '^(MemTotal|MemFree|MemAvailable|Buffers|Cached|SwapTotal|SwapFree):' /proc/meminfo

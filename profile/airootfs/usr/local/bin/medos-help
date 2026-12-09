@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+# /usr/local/bin/medos-help - Categorized MedOS command reference
+
+if [[ "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then
+    echo "Usage: help [--bash]"
+    echo "Displays the categorized MedOS Terminal Edition command list."
+    echo "Use 'help --bash' for Bash builtin help."
+    exit 0
+fi
+
+printf '\e[1;36m============================================================\e[0m\n'
+printf '\e[1;36m         MedOS Terminal Edition 1.0 — Command Reference\e[0m\n'
+printf '\e[1;36m============================================================\e[0m\n\n'
+
+printf '\e[1;34m[System & Information]\e[0m\n'
+printf '  %-14s %s\n' "help"       "Show this categorized command list (help --bash for builtins)"
+printf '  %-14s %s\n' "about"      "Display MedOS Terminal Edition details"
+printf '  %-14s %s\n' "version"    "Display exact MedOS version and Linux kernel version"
+printf '  %-14s %s\n' "fastfetch"  "Display MedOS logo and real hardware/system summary"
+printf '  %-14s %s\n' "sysinfo"    "Show real-time OS, CPU, memory, disk, and network overview"
+printf '  %-14s %s\n' "cpuinfo"    "Show real CPU architecture, cores, and capabilities"
+printf '  %-14s %s\n' "meminfo"    "Show real memory and swap utilization"
+printf '  %-14s %s\n' "diskinfo"   "Show block devices, partitions, and filesystem usage"
+printf '  %-14s %s\n' "uptime"     "Show system uptime and load averages"
+printf '  %-14s %s\n' "date"       "Show or set system date and time"
+printf '  %-14s %s\n' "cal"        "Display calendar"
+printf '  %-14s %s\n' "hostname"   "Show or print system hostname (MEDOS)"
+printf '  %-14s %s\n' "whoami"     "Print current effective username"
+printf '  %-14s %s\n' "users"      "Print currently logged-in users"
+printf '  %-14s %s\n' "clear"      "Clear the terminal screen"
+printf '  %-14s %s\n' "history"    "Show Bash command history (Bash builtin)"
+echo ""
+
+printf '\e[1;34m[Files, Directories & Text]\e[0m\n'
+printf '  %-14s %s\n' "ls / ll"    "List directory contents"
+printf '  %-14s %s\n' "cd / pwd"   "Change directory / print working directory"
+printf '  %-14s %s\n' "mkdir"      "Create directories"
+printf '  %-14s %s\n' "touch"      "Create empty files or update timestamps"
+printf '  %-14s %s\n' "cat / less" "Print files / view files page by page"
+printf '  %-14s %s\n' "nano / vim" "Terminal text editors"
+printf '  %-14s %s\n' "cp / mv / rm" "Copy / move / remove files (careful with rm!)"
+printf '  %-14s %s\n' "find"       "Search directory hierarchy for files"
+printf '  %-14s %s\n' "grep"       "Search text patterns inside files or output"
+echo ""
+
+printf '\e[1;34m[Networking & Diagnostics]\e[0m\n'
+printf '  %-14s %s\n' "network"    "Network status, Wi-Fi scan/connect, and connectivity tests"
+printf '  %-14s %s\n' "ip"         "Show or configure network interfaces and routing (iproute2)"
+printf '  %-14s %s\n' "ping"       "Send ICMP echo requests to test reachability"
+printf '  %-14s %s\n' "nmcli / nmtui" "NetworkManager CLI and text UI for Ethernet/Wi-Fi"
+echo ""
+
+printf '\e[1;34m[Package Management (pacman / medos)]\e[0m\n'
+printf '  %-14s %s\n' "install"    "Install packages safely (or medos install <pkg>)"
+printf '  %-14s %s\n' "update"     "Update repositories & upgrade system (medos update)"
+printf '  %-14s %s\n' "search"     "Search packages in official repos (medos search <query>)"
+printf '  %-14s %s\n' "medos"      "Full MedOS CLI (install, remove, update, search, info, fastfetch)"
+echo ""
+
+printf '\e[1;34m[Administration, Installer & Power]\e[0m\n'
+printf '  %-14s %s\n' "sudo"       "Execute a command as root"
+printf '  %-14s %s\n' "medos-install" "Install MedOS Terminal Edition to a disk"
+printf '  %-14s %s\n' "reboot"     "Reboot the computer"
+printf '  %-14s %s\n' "poweroff"   "Shut down and power off the computer"
+echo ""

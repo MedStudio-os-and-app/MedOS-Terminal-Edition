@@ -1,0 +1,3 @@
+# Temporary passwordless sudo for the MedOS Live Environment user.
+# Removed automatically on installed systems by medos-install.
+medos ALL=(ALL:ALL) NOPASSWD: ALL

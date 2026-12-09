@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# /usr/local/bin/cpuinfo - Display real CPU information
+
+if [[ "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then
+    echo "Usage: cpuinfo"
+    echo "Displays real processor hardware information using lscpu."
+    exit 0
+fi
+
+printf '\e[1;36m=== MedOS CPU Information ===\e[0m\n'
+if command -v lscpu >/dev/null 2>&1; then
+    lscpu | grep -E '^(Architecture|CPU op-mode|Byte Order|CPU\(s\)|Thread\(s\) per core|Core\(s\) per socket|Socket\(s\)|Vendor ID|Model name|CPU MHz|CPU max MHz|CPU min MHz|Virtualization|L1d|L1i|L2|L3)' || lscpu
+else
+    cat /proc/cpuinfo
+fi

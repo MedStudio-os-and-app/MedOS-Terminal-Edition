@@ -1,0 +1,8 @@
+MEDOS_NAME="MedOS Terminal Edition"
+MEDOS_VERSION="1.0"
+MEDOS_CODENAME="Terminal Edition"
+MEDOS_ARCH="x86_64"
+MEDOS_BASE="Arch Linux"
+MEDOS_SHELL="Bash"
+MEDOS_INIT="systemd"
+MEDOS_PKG_MANAGER="pacman"
