@@ -44,7 +44,7 @@ sudo medos-install    # Start the installer
 ## System Requirements
 
 - 64-bit x86_64 processor.
-- USB drive or DVD for installation media.
+- USB drive for installation media.
 - Sufficient RAM and disk space for the intended installation.
 
 ## License
